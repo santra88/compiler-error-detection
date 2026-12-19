@@ -594,13 +594,18 @@
     $("closeDrawerBtn").addEventListener("click", closeDrawer);
     $("drawerBackdrop").addEventListener("click", closeDrawer);
     $("clearHistoryBtn").addEventListener("click", async () => {
-      if (state.useClientEngine && window.ClientEngine) {
-        window.ClientEngine.history.clear();
-      } else {
-        await fetch("/api/history", { method: "DELETE" });
+      try {
+        if (state.useClientEngine && window.ClientEngine) {
+          window.ClientEngine.history.clear();
+        } else {
+          const resp = await fetch("/api/history", { method: "DELETE" });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }
+        loadHistory();
+        showToast("History cleared.");
+      } catch (err) {
+        showToast(`Failed to clear history: ${err.message}`);
       }
-      loadHistory();
-      showToast("History cleared.");
     });
     $("saveSnapshotBtn").addEventListener("click", async () => {
       const title = prompt("Snapshot name:", `${state.language === "tac" ? "TAC" : "C-like"} ${state.optLevel} Run`);
@@ -612,16 +617,21 @@
         code: codeEditor.value,
         metrics: state.lastResult?.metrics || {},
       };
-      if (state.useClientEngine && window.ClientEngine) {
-        window.ClientEngine.history.add(snap);
-      } else {
-        await fetch("/api/history", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(snap),
-        });
+      try {
+        if (state.useClientEngine && window.ClientEngine) {
+          window.ClientEngine.history.add(snap);
+        } else {
+          const resp = await fetch("/api/history", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(snap),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        }
+        showToast(`Saved "${title}"`);
+      } catch (err) {
+        showToast(`Failed to save snapshot: ${err.message}`);
       }
-      showToast(`Saved "${title}"`);
     });
   }
 

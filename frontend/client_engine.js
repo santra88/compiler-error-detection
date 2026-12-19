@@ -955,6 +955,8 @@
         else if (op === "^" && a === b) { rep = { kind: "assign", dest, arg1: "0", src_line }; rule = "x ^ x -> 0"; }
         else if (op === "|" && b === "0") { rep = { kind: "assign", dest, arg1: a, src_line }; rule = "x | 0 -> x"; }
         else if (op === "&" && b === "0") { rep = { kind: "assign", dest, arg1: "0", src_line }; rule = "x & 0 -> 0"; }
+        else if (op === "<<" && b === "0") { rep = { kind: "assign", dest, arg1: a, src_line }; rule = "x << 0 -> x"; }
+        else if (op === ">>" && b === "0") { rep = { kind: "assign", dest, arg1: a, src_line }; rule = "x >> 0 -> x"; }
         if (rep) {
           cur = rep;
           changes.push({ pass_name: "algebraic_simplification", rule, before, after: formatInst(cur), line: src_line, explanation: `Applied algebraic identity '${rule}'.` });
@@ -1172,7 +1174,8 @@
         step3.push(nb); i++;
       } else step3.push(work[i]);
     }
-    work = step3.filter((inst, idx) => {
+    work = step3;
+    work = work.filter((inst, idx) => {
       if (inst.kind === "goto" && inst.label) {
         for (let j = idx + 1; j < work.length && work[j].kind === "label"; j++) {
           if (work[j].label === inst.label) {

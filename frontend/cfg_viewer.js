@@ -55,7 +55,8 @@
       curY += rowMaxH + GAP_Y;
     }
 
-    const totalW = maxRowWidth + MARGIN * 2 + 40;
+    const hasBackEdge = cfg.edges.some((e) => e.is_back_edge);
+    const totalW = maxRowWidth + MARGIN * 2 + (hasBackEdge ? 92 : 40);
     const totalH = curY + 20;
 
     const edgeColor = (e) => {
