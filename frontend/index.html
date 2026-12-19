@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OptiCore — Compiler Code Optimization &amp; Error Detection Toolkit</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+            <line x1="14" y1="4" x2="10" y2="20"></line>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">OptiCore <span class="badge-version" id="apiVersion">v1.0</span></div>
+          <div class="brand-sub">Compiler Optimization &amp; Error Detection Toolkit</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Source language">
+          <button class="seg-btn active" data-lang="c_like" id="langCLike">C-like</button>
+          <button class="seg-btn" data-lang="tac" id="langTac">TAC IR</button>
+        </div>
+
+        <select id="sampleSelect" class="select-input" aria-label="Load sample program">
+          <option value="">Load sample...</option>
+        </select>
+
+        <div class="segmented opt-levels" role="group" aria-label="Optimization level">
+          <button class="seg-btn" data-level="O0">O0</button>
+          <button class="seg-btn" data-level="O1">O1</button>
+          <button class="seg-btn" data-level="O2">O2</button>
+          <button class="seg-btn active" data-level="O3">O3</button>
+        </div>
+
+        <button class="btn btn-primary" id="runBtn" title="Run &amp; Optimize (Ctrl+Enter)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+          Run &amp; Optimize
+        </button>
+
+        <button class="btn btn-ghost" id="saveSnapshotBtn" title="Save snapshot to history">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+        </button>
+
+        <button class="btn btn-ghost" id="historyBtn" title="Open saved history">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline></svg>
+        </button>
+
+        <button class="btn btn-ghost" id="themeBtn" title="Toggle light/dark theme" aria-label="Toggle theme">
+          <svg id="themeIcon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Optimization Passes Strip -->
+    <section class="passes-bar" aria-label="Optimization passes">
+      <div class="passes-header">
+        <span class="passes-title">Optimization Passes</span>
+        <div class="passes-meta">
+          <label class="iter-label">
+            Max Iters:
+            <input type="number" id="maxIters" min="1" max="15" value="8" class="iter-input" />
+          </label>
+          <span class="status-pill" id="serverStatus">Connected</span>
+        </div>
+      </div>
+      <div class="passes-list" id="passesList"></div>
+    </section>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- Left Column: Editor + Diagnostics -->
+      <section class="pane editor-pane">
+        <div class="pane-header">
+          <div class="pane-title">
+            <span id="editorFileLabel">main.c</span>
+            <span class="caret-info" id="caretInfo">Ln 1, Col 1</span>
+          </div>
+          <div class="pane-actions">
+            <label class="btn btn-sm btn-ghost file-label" title="Upload source file">
+              Upload
+              <input type="file" id="uploadInput" accept=".c,.cpp,.txt,.tac,.ir" hidden />
+            </label>
+            <button class="btn btn-sm btn-ghost" id="downloadSrcBtn" title="Download source">Download</button>
+            <button class="btn btn-sm btn-ghost" id="clearEditorBtn" title="Clear editor">Clear</button>
+          </div>
+        </div>
+
+        <div class="editor-wrapper">
+          <div class="gutter" id="editorGutter" aria-hidden="true"></div>
+          <textarea
+            id="codeEditor"
+            class="code-input"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            placeholder="Write C-like source code or Three-Address Code here..."
+          ></textarea>
+        </div>
+
+        <!-- Diagnostics Panel -->
+        <div class="diagnostics-panel">
+          <div class="diag-header">
+            <span class="diag-title">Compiler Diagnostics</span>
+            <div class="diag-counts">
+              <span class="count-pill err" id="errCount">0 Errors</span>
+              <span class="count-pill warn" id="warnCount">0 Warnings</span>
+              <span class="count-pill info" id="infoCount">0 Info</span>
+            </div>
+          </div>
+          <div class="diag-list" id="diagList">
+            <div class="empty-inline">Click <strong>Run &amp; Optimize</strong> to inspect errors, warnings, and IR optimizations.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Metrics + Results Tabs -->
+      <section class="pane output-pane">
+        <!-- KPI Metrics Strip -->
+        <div class="metrics-strip">
+          <div class="metric-card">
+            <div class="metric-label">Instruction Reduction</div>
+            <div class="metric-value accent-emerald" id="metricInstRed">0%</div>
+            <div class="metric-sub" id="metricInstDetail">0 → 0 insts</div>
+            <div class="metric-bar"><div class="metric-bar-fill emerald" id="barInstRed" style="width: 0%"></div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Est. Cycle Savings</div>
+            <div class="metric-value accent-cyan" id="metricCycleRed">0%</div>
+            <div class="metric-sub" id="metricCycleDetail">0 → 0 cycles</div>
+            <div class="metric-bar"><div class="metric-bar-fill cyan" id="barCycleRed" style="width: 0%"></div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Transformations</div>
+            <div class="metric-value accent-indigo" id="metricChanges">0</div>
+            <div class="metric-sub" id="metricIters">0 iterations</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Basic Blocks / Loops</div>
+            <div class="metric-value" id="metricBlocks">0 / 0</div>
+            <div class="metric-sub" id="metricTemps">0 → 0 temps</div>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tabs-bar" role="tablist">
+          <button class="tab-btn active" role="tab" data-tab="diff">Optimized IR</button>
+          <button class="tab-btn" role="tab" data-tab="passes">Pass Timeline <span class="tab-badge" id="passBadge">0</span></button>
+          <button class="tab-btn" role="tab" data-tab="cfg">Control Flow Graph</button>
+          <button class="tab-btn" role="tab" data-tab="inspect">Tokens &amp; AST</button>
+        </div>
+
+        <!-- Tab 1: Optimized IR & Diff -->
+        <div class="tab-panel active" id="tab-diff">
+          <div class="subbar">
+            <div class="segmented">
+              <button class="seg-btn active" data-diffmode="split">Side-by-Side</button>
+              <button class="seg-btn" data-diffmode="unified">Unified Diff</button>
+              <button class="seg-btn" data-diffmode="clean">Clean Output</button>
+            </div>
+            <div class="pane-actions">
+              <button class="btn btn-sm btn-ghost" id="copyIrBtn">Copy IR</button>
+              <button class="btn btn-sm btn-ghost" id="exportIrBtn">Export .tac</button>
+            </div>
+          </div>
+          <div class="panel-scroll" id="diffContainer">
+            <div class="empty-state">Run the optimizer to compare original and optimized Three-Address Code.</div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Pass Timeline -->
+        <div class="tab-panel" id="tab-passes">
+          <div class="subbar">
+            <span class="subbar-hint">Step-by-step history of every optimization pass that modified the IR.</span>
+            <button class="btn btn-sm btn-ghost" id="toggleAllPassesBtn">Expand All</button>
+          </div>
+          <div class="panel-scroll" id="timelineContainer">
+            <div class="empty-state">No optimization passes recorded yet.</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Control Flow Graph -->
+        <div class="tab-panel" id="tab-cfg">
+          <div class="subbar">
+            <div class="segmented">
+              <button class="seg-btn active" data-cfgmode="after">After Optimization</button>
+              <button class="seg-btn" data-cfgmode="before">Before Optimization</button>
+            </div>
+            <div class="cfg-legend">
+              <span class="leg"><i class="dot fall"></i>Fall</span>
+              <span class="leg"><i class="dot true"></i>True</span>
+              <span class="leg"><i class="dot false"></i>False</span>
+              <span class="leg"><i class="dot back"></i>Loop Back-Edge</span>
+              <span class="leg"><i class="dot dead"></i>Unreachable</span>
+            </div>
+            <div class="pane-actions">
+              <button class="btn btn-sm btn-ghost" id="cfgZoomOut">-</button>
+              <span id="cfgZoomLabel" class="zoom-label">100%</span>
+              <button class="btn btn-sm btn-ghost" id="cfgZoomIn">+</button>
+              <button class="btn btn-sm btn-ghost" id="cfgResetBtn">Reset</button>
+            </div>
+          </div>
+          <div class="cfg-layout">
+            <div class="cfg-canvas" id="cfgCanvas">
+              <div class="empty-state">Run the optimizer to visualize basic blocks, edges, and loops.</div>
+            </div>
+            <aside class="cfg-inspector" id="cfgInspector">
+              <h4>Block Inspector</h4>
+              <p class="muted">Click any basic block in the graph to inspect its instructions, predecessors, successors, and dominators.</p>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Tab 4: Tokens & AST -->
+        <div class="tab-panel" id="tab-inspect">
+          <div class="subbar">
+            <div class="segmented">
+              <button class="seg-btn active" data-inspectmode="tokens">Token Stream</button>
+              <button class="seg-btn" data-inspectmode="ast">AST / IR Structure</button>
+            </div>
+            <input type="text" id="tokenFilter" class="filter-input" placeholder="Filter tokens..." />
+          </div>
+          <div class="panel-scroll" id="inspectContainer">
+            <div class="empty-state">Run analysis to view lexer tokens and AST structure.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- History Slide-Over Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="drawer" id="historyDrawer" aria-label="Saved snapshots" hidden>
+    <div class="drawer-header">
+      <h3>Saved Snapshots</h3>
+      <div class="pane-actions">
+        <button class="btn btn-sm btn-danger-ghost" id="clearHistoryBtn">Clear All</button>
+        <button class="btn btn-sm btn-ghost" id="closeDrawerBtn">Close</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="historyList">
+      <div class="empty-state">No saved snapshots yet.</div>
+    </div>
+  </aside>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="diff_viewer.js"></script>
+  <script src="cfg_viewer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
