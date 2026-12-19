@@ -1,6 +1,13 @@
 # OptiCore — Compiler Code Optimization & Error Detection Toolkit
 
-A full-stack, zero-dependency compiler engineering workbench for **Three-Address Code (TAC)** and **C-like source code**. Write code, catch lexical/syntax/semantic errors with line-level fix suggestions, run multi-pass IR optimizations, inspect pass-by-pass transformations, and visualize Control Flow Graphs (CFGs) in the browser.
+[![Live Website](https://img.shields.io/badge/Live%20Website-GitHub%20Pages-22d3ee?style=for-the-badge&logo=github)](https://amanpramanik.github.io/compiler-error-detection/)
+[![CI](https://github.com/AmanPramanik/compiler-error-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/AmanPramanik/compiler-error-detection/actions/workflows/ci.yml)
+[![Deploy Pages](https://github.com/AmanPramanik/compiler-error-detection/actions/workflows/pages.yml/badge.svg)](https://github.com/AmanPramanik/compiler-error-detection/actions/workflows/pages.yml)
+
+**Open the Website:** **https://amanpramanik.github.io/compiler-error-detection/**  
+**GitHub Repository:** **https://github.com/AmanPramanik/compiler-error-detection**
+
+A full-stack, zero-dependency compiler engineering workbench for **Three-Address Code (TAC)** and **C-like source code**. Runs seamlessly both on **GitHub Pages** (built-in browser engine) and locally with the **Python backend**. Write code, catch lexical/syntax/semantic errors with line-level fix suggestions, run multi-pass IR optimizations, inspect pass-by-pass transformations, and visualize Control Flow Graphs (CFGs) in the browser.
 
 ## Features
 
@@ -76,12 +83,27 @@ Example `POST /api/analyze` body:
 python -m unittest discover -s tests -v
 ```
 
-## Project Structure
+## GitHub Pages Deployment
+
+This repo includes [pages.yml](.github/workflows/pages.yml) and a pure-JavaScript browser engine (`frontend/client_engine.js`) so the full toolkit runs directly at:
+
+**https://amanpramanik.github.io/compiler-error-detection/**
+
+To activate it once after pushing in GitHub Desktop:
+1. Open **https://github.com/AmanPramanik/compiler-error-detection/settings/pages**
+2. Under **Build and deployment → Source**, select **GitHub Actions**.
+3. Wait ~1 minute for the **Deploy to GitHub Pages** action to turn green, then open **https://amanpramanik.github.io/compiler-error-detection/**.
+
+You can also paste `https://amanpramanik.github.io/compiler-error-detection/` into your repository's **About → Website** field.
+
+## Repository Structure
 
 ```text
 compiler error detection/
 ├── .github/
-│   ├── workflows/ci.yml           # GitHub Actions CI test pipeline
+│   ├── workflows/
+│   │   ├── ci.yml                 # GitHub Actions CI test pipeline
+│   │   └── pages.yml              # GitHub Pages auto-deployment workflow
 │   └── ISSUE_TEMPLATE/bug_report.md
 ├── backend/
 │   ├── server.py                  # ThreadingHTTPServer API & static server
@@ -95,7 +117,8 @@ compiler error detection/
 ├── frontend/
 │   ├── index.html                 # Main UI layout
 │   ├── styles.css                 # Dark/light IDE theme styles
-│   ├── app.js                     # Application controller & API client
+│   ├── app.js                     # Application controller (auto-uses Python API or Browser Engine)
+│   ├── client_engine.js           # Pure-JS compiler & optimizer engine for GitHub Pages
 │   ├── diff_viewer.js             # Side-by-side / unified / clean IR diff renderer
 │   └── cfg_viewer.js              # Interactive SVG CFG renderer
 ├── tests/
@@ -107,23 +130,6 @@ compiler error detection/
 ├── run.bat
 └── run.ps1
 ```
-
-## Publishing to GitHub
-
-1. Install [Git](https://git-scm.com/downloads) (or [GitHub Desktop](https://desktop.github.com/)).
-2. Create an empty repository on GitHub (for example: `opticore-compiler-toolkit`).
-3. Run these commands inside this folder:
-
-```bash
-git init
-git add .
-git commit -m "Initial commit: OptiCore compiler optimization toolkit"
-git branch -M main
-git remote add origin https://github.com/<your-username>/opticore-compiler-toolkit.git
-git push -u origin main
-```
-
-GitHub Actions (`.github/workflows/ci.yml`) will automatically run the full unit and API test suite on every push and pull request.
 
 ## License
 

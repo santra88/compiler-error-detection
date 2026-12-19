@@ -15,6 +15,7 @@
     cfgZoom: 1.0,
     inspectMode: "tokens",
     allExpanded: false,
+    useClientEngine: false,
   };
 
   // DOM helpers
@@ -300,25 +301,32 @@
     const code = codeEditor.value;
     const runBtn = $("runBtn");
     runBtn.disabled = true;
+    const payload = {
+      code,
+      language: state.language,
+      opt_level: state.optLevel,
+      passes: Array.from(state.selectedPasses),
+      max_iterations: Number($("maxIters").value) || 8,
+    };
     try {
-      const resp = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code,
-          language: state.language,
-          opt_level: state.optLevel,
-          passes: Array.from(state.selectedPasses),
-          max_iterations: Number($("maxIters").value) || 8,
-        }),
-      });
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${resp.status}`);
+      let res;
+      if (state.useClientEngine && window.ClientEngine) {
+        res = window.ClientEngine.analyze(payload);
+        setStatus(true, "Browser Engine");
+      } else {
+        const resp = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.error || `HTTP ${resp.status}`);
+        }
+        res = await resp.json();
+        setStatus(true, "Python API");
       }
-      const res = await resp.json();
       state.lastResult = res;
-      setStatus(true, "Connected");
       updateEditorGutter(res.diagnostics || []);
       renderDiagnostics(res);
       renderMetrics(res);
@@ -336,9 +344,14 @@
 
   async function loadHistory() {
     try {
-      const resp = await fetch("/api/history");
-      const data = await resp.json();
-      const entries = data.entries || [];
+      let entries = [];
+      if (state.useClientEngine && window.ClientEngine) {
+        entries = window.ClientEngine.history.list();
+      } else {
+        const resp = await fetch("/api/history");
+        const data = await resp.json();
+        entries = data.entries || [];
+      }
       const list = $("historyList");
       if (!entries.length) {
         list.innerHTML = '<div class="empty-state">No saved snapshots yet.</div>';
@@ -377,7 +390,11 @@
 
       list.querySelectorAll("[data-del-id]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          await fetch(`/api/history/${btn.dataset.delId}`, { method: "DELETE" });
+          if (state.useClientEngine && window.ClientEngine) {
+            window.ClientEngine.history.remove(btn.dataset.delId);
+          } else {
+            await fetch(`/api/history/${btn.dataset.delId}`, { method: "DELETE" });
+          }
           loadHistory();
         });
       });
@@ -577,49 +594,71 @@
     $("closeDrawerBtn").addEventListener("click", closeDrawer);
     $("drawerBackdrop").addEventListener("click", closeDrawer);
     $("clearHistoryBtn").addEventListener("click", async () => {
-      await fetch("/api/history", { method: "DELETE" });
+      if (state.useClientEngine && window.ClientEngine) {
+        window.ClientEngine.history.clear();
+      } else {
+        await fetch("/api/history", { method: "DELETE" });
+      }
       loadHistory();
       showToast("History cleared.");
     });
     $("saveSnapshotBtn").addEventListener("click", async () => {
       const title = prompt("Snapshot name:", `${state.language === "tac" ? "TAC" : "C-like"} ${state.optLevel} Run`);
       if (!title) return;
-      await fetch("/api/history", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          language: state.language,
-          opt_level: state.optLevel,
-          code: codeEditor.value,
-          metrics: state.lastResult?.metrics || {},
-        }),
-      });
+      const snap = {
+        title,
+        language: state.language,
+        opt_level: state.optLevel,
+        code: codeEditor.value,
+        metrics: state.lastResult?.metrics || {},
+      };
+      if (state.useClientEngine && window.ClientEngine) {
+        window.ClientEngine.history.add(snap);
+      } else {
+        await fetch("/api/history", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(snap),
+        });
+      }
       showToast(`Saved "${title}"`);
     });
   }
 
   async function init() {
     wireEvents();
+    let health, samplesData;
     try {
+      if (location.protocol === "file:" || location.hostname.endsWith("github.io")) {
+        throw new Error("Static host");
+      }
       const [healthRes, samplesRes] = await Promise.all([
         fetch("/api/health"),
         fetch("/api/samples"),
       ]);
-      const health = await healthRes.json();
-      const samplesData = await samplesRes.json();
-
-      $("apiVersion").textContent = `v${health.version}`;
-      state.passes = health.passes || [];
-      state.presets = health.presets || {};
-      state.samples = samplesData.samples || [];
-      setOptLevel("O3");
-      setLanguage("c_like", true);
-      setStatus(true, "Connected");
+      if (!healthRes.ok || !samplesRes.ok) throw new Error("API unavailable");
+      health = await healthRes.json();
+      samplesData = await samplesRes.json();
+      state.useClientEngine = false;
+      setStatus(true, "Python API");
     } catch {
-      setStatus(false, "Backend offline");
-      showToast("Could not connect to backend API. Start python backend/server.py.");
+      if (!window.ClientEngine) {
+        setStatus(false, "Backend offline");
+        showToast("Could not connect to backend API.");
+        return;
+      }
+      health = window.ClientEngine.health();
+      samplesData = window.ClientEngine.samples();
+      state.useClientEngine = true;
+      setStatus(true, "Browser Engine");
     }
+
+    $("apiVersion").textContent = `v${health.version}`;
+    state.passes = health.passes || [];
+    state.presets = health.presets || {};
+    state.samples = samplesData.samples || [];
+    setOptLevel("O3");
+    setLanguage("c_like", true);
   }
 
   init();
