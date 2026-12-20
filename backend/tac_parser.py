@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import List, Tuple
 
-from .models import Diagnostic, TACInstruction, Token, is_number
+from .models import Diagnostic, TACInstruction, Token, is_number, is_string_literal
 
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
@@ -19,6 +19,7 @@ UN_OPS = {"-", "!", "~"}
 
 TOKEN_SPEC = [
     ("SKIP", r"[ \t\r]+"),
+    ("STRING", r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''),
     ("OP2", r"==|!=|<=|>=|&&|\|\||<<|>>"),
     ("OP1", r"[+\-*/%<>&|^!~=:,]"),
     ("FLOAT", r"\d+\.\d+"),
@@ -30,7 +31,7 @@ MASTER_RE = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in TO
 
 
 def _is_operand(s: str) -> bool:
-    return bool(IDENT_RE.match(s) or NUM_RE.match(s))
+    return bool(IDENT_RE.match(s) or NUM_RE.match(s) or is_string_literal(s))
 
 
 def tokenize_tac(source: str) -> List[Token]:
@@ -50,11 +51,28 @@ def tokenize_tac(source: str) -> List[Token]:
 
 
 def _strip_comment(line: str) -> str:
-    for marker in ("//", "#"):
-        idx = line.find(marker)
-        if idx != -1:
+    in_str = None
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if in_str:
+            if ch == "\\":
+                escaped = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ('"', "'"):
+            in_str = ch
+            continue
+        if ch == "#":
             line = line[:idx]
-    # Trailing semicolon comments or optional C-style semicolons
+            break
+        if ch == "/" and idx + 1 < len(line) and line[idx + 1] == "/":
+            line = line[:idx]
+            break
+    # Optional trailing C-style semicolon
     line = line.strip()
     if line.endswith(";"):
         line = line[:-1].rstrip()
@@ -84,7 +102,7 @@ def parse_tac(source: str) -> Tuple[List[TACInstruction], List[Diagnostic], List
     )
     call_void_re = re.compile(r"^call\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*,\s*(\d+))?$", re.IGNORECASE)
     param_re = re.compile(r"^param\s+([^\s]+)$", re.IGNORECASE)
-    print_re = re.compile(r"^print\s+([^\s]+)$", re.IGNORECASE)
+    print_re = re.compile(r'^print\s+("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s]+)$', re.IGNORECASE)
     return_re = re.compile(r"^return(?:\s+([^\s]+))?$", re.IGNORECASE)
     assign_re = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$")
 
@@ -338,7 +356,7 @@ def _validate_tac(
 
         # Track potentially uninitialized reads (heuristic linear scan)
         for operand in _read_operands(inst):
-            if operand and not is_number(operand) and operand not in defined_vars:
+            if operand and not is_number(operand) and not is_string_literal(operand) and operand not in defined_vars:
                 # Avoid spamming if already warned for same var? Keep it per first occurrence
                 diagnostics.append(Diagnostic(
                     severity="warning",

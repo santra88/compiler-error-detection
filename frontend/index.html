@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OptiCore — Compiler Code Optimization &amp; Error Detection Toolkit</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
@@ -90,6 +90,7 @@
             <span class="caret-info" id="caretInfo">Ln 1, Col 1</span>
           </div>
           <div class="pane-actions">
+            <button class="btn btn-sm btn-ghost" id="formatBtn" title="Format source code">Format</button>
             <label class="btn btn-sm btn-ghost file-label" title="Upload source file">
               Upload
               <input type="file" id="uploadInput" accept=".c,.cpp,.txt,.tac,.ir" hidden />
@@ -159,8 +160,10 @@
         <!-- Tabs -->
         <div class="tabs-bar" role="tablist">
           <button class="tab-btn active" role="tab" data-tab="diff">Optimized IR</button>
+          <button class="tab-btn" role="tab" data-tab="output">Run Output <span class="tab-badge" id="outputBadge">–</span></button>
           <button class="tab-btn" role="tab" data-tab="passes">Pass Timeline <span class="tab-badge" id="passBadge">0</span></button>
           <button class="tab-btn" role="tab" data-tab="cfg">Control Flow Graph</button>
+          <button class="tab-btn" role="tab" data-tab="compare">Compare O0–O3</button>
           <button class="tab-btn" role="tab" data-tab="inspect">Tokens &amp; AST</button>
         </div>
 
@@ -179,6 +182,17 @@
           </div>
           <div class="panel-scroll" id="diffContainer">
             <div class="empty-state">Run the optimizer to compare original and optimized Three-Address Code.</div>
+          </div>
+        </div>
+
+        <!-- Tab 1b: Run Output / Console -->
+        <div class="tab-panel" id="tab-output">
+          <div class="subbar">
+            <span class="subbar-hint">Sandboxed TAC VM execution comparing original vs optimized code semantics &amp; runtime steps.</span>
+            <button class="btn btn-sm btn-ghost" id="runExecBtn">Re-run Code</button>
+          </div>
+          <div class="panel-scroll" id="outputContainer">
+            <div class="empty-state">Click <strong>Run &amp; Optimize</strong> to execute the program and view live output.</div>
           </div>
         </div>
 
@@ -225,6 +239,17 @@
           </div>
         </div>
 
+        <!-- Tab 3b: Compare Optimization Levels -->
+        <div class="tab-panel" id="tab-compare">
+          <div class="subbar">
+            <span class="subbar-hint">Benchmark instructions, estimated cycles, and runtime steps across O0, O1, O2, and O3.</span>
+            <button class="btn btn-sm btn-ghost" id="compareBtn">Run Benchmark</button>
+          </div>
+          <div class="panel-scroll" id="compareContainer">
+            <div class="empty-state">Click <strong>Run Benchmark</strong> to compare optimization levels side-by-side.</div>
+          </div>
+        </div>
+
         <!-- Tab 4: Tokens & AST -->
         <div class="tab-panel" id="tab-inspect">
           <div class="subbar">
@@ -257,12 +282,30 @@
     </div>
   </aside>
 
+  <!-- Save Snapshot Modal -->
+  <div class="modal-backdrop" id="snapshotBackdrop" hidden></div>
+  <div class="modal" id="snapshotModal" role="dialog" aria-modal="true" aria-labelledby="snapshotModalTitle" hidden>
+    <div class="modal-header">
+      <h3 id="snapshotModalTitle">Save Snapshot</h3>
+      <button class="btn btn-sm btn-ghost" id="closeSnapshotModalBtn" type="button">Close</button>
+    </div>
+    <form class="modal-body" id="snapshotForm">
+      <label class="modal-label" for="snapshotTitleInput">Snapshot Name</label>
+      <input type="text" id="snapshotTitleInput" class="modal-input" maxlength="80" placeholder="e.g. C-like O3 Run" autocomplete="off" />
+      <div class="modal-meta" id="snapshotMeta"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm btn-ghost" id="cancelSaveSnapshotBtn" type="button">Cancel</button>
+        <button class="btn btn-sm btn-primary" id="confirmSaveSnapshotBtn" type="submit">Save Snapshot</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="diff_viewer.js"></script>
-  <script src="cfg_viewer.js"></script>
-  <script src="client_engine.js"></script>
-  <script src="app.js"></script>
+  <script src="diff_viewer.js?v=2"></script>
+  <script src="cfg_viewer.js?v=2"></script>
+  <script src="client_engine.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

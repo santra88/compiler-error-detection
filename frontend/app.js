@@ -16,6 +16,7 @@
     inspectMode: "tokens",
     allExpanded: false,
     useClientEngine: false,
+    editingSnapshotId: null,
   };
 
   // DOM helpers
@@ -297,6 +298,216 @@
     $("cfgZoomLabel").textContent = `${Math.round(state.cfgZoom * 100)}%`;
   }
 
+  function renderExecution(exec) {
+    const container = $("outputContainer");
+    const badge = $("outputBadge");
+    if (!exec) {
+      badge.textContent = "–";
+      badge.className = "tab-badge";
+      container.innerHTML = '<div class="empty-state">Execution is available when connected to the Python backend API.</div>';
+      return;
+    }
+
+    const outLines = exec.output || [];
+    const hasErr = exec.status === "runtime_error" || exec.status === "compile_error";
+
+    if (hasErr) {
+      badge.textContent = "ERR";
+      badge.className = "tab-badge err";
+    } else if (outLines.length) {
+      badge.textContent = String(outLines.length);
+      badge.className = "tab-badge ok";
+    } else {
+      badge.textContent = "OK";
+      badge.className = "tab-badge ok";
+    }
+
+    let bannerHtml = "";
+    if (exec.status === "compile_error") {
+      bannerHtml = `<div class="exec-banner err"><span>Compile Error</span><span>Execution skipped</span></div>`;
+    } else if (exec.status === "runtime_error") {
+      bannerHtml = `<div class="exec-banner err"><span>Runtime Error</span><span>${esc(exec.error || "Execution failed")}</span></div>`;
+    } else if (exec.outputs_match === true) {
+      bannerHtml = `<div class="exec-banner ok"><span>Semantics Verified — Original &amp; Optimized outputs match</span><span>${esc(exec.step_reduction_percent ?? 0)}% fewer steps</span></div>`;
+    } else if (exec.outputs_match === false) {
+      bannerHtml = `<div class="exec-banner warn"><span>Output Differs — Check before/after behavior</span><span>Review optimizations</span></div>`;
+    }
+
+    const beforeSteps = exec.before ? exec.before.steps_executed : "–";
+    const afterSteps = exec.after ? exec.after.steps_executed : "–";
+    const duration = exec.after ? `${exec.after.duration_ms} ms` : "–";
+    const retVal = exec.return_value !== null && exec.return_value !== undefined ? exec.return_value : "void";
+
+    const consoleBody = hasErr
+      ? `<pre class="console-pre err-text">${esc(exec.error || "Execution failed.")}</pre>`
+      : outLines.length
+        ? `<pre class="console-pre">${esc(outLines.join("\n"))}</pre>`
+        : `<pre class="console-pre"><span class="console-empty">(no stdout output — use print(...) to display values)</span></pre>`;
+
+    const vars = Object.entries(exec.variables || {});
+    const varsHtml = vars.length
+      ? `
+        <table class="tok-table">
+          <thead><tr><th>Variable</th><th>Final Value</th></tr></thead>
+          <tbody>${vars.map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join("")}</tbody>
+        </table>`
+      : '<div class="empty-inline">No user variables recorded.</div>';
+
+    container.innerHTML = `
+      ${bannerHtml}
+      <div class="exec-summary-grid">
+        <div class="exec-card">
+          <div class="exec-card-label">Return Value</div>
+          <div class="exec-card-val ${hasErr ? "err" : "ok"}">${esc(retVal)}</div>
+        </div>
+        <div class="exec-card">
+          <div class="exec-card-label">VM Steps (Before → After)</div>
+          <div class="exec-card-val accent">${esc(beforeSteps)} → ${esc(afterSteps)}</div>
+        </div>
+        <div class="exec-card">
+          <div class="exec-card-label">Step Savings</div>
+          <div class="exec-card-val ok">${esc(exec.step_reduction_percent ?? 0)}%</div>
+        </div>
+        <div class="exec-card">
+          <div class="exec-card-label">Exec Time</div>
+          <div class="exec-card-val">${esc(duration)}</div>
+        </div>
+      </div>
+      <div class="console-box">
+        <div class="console-head"><span>Program Output (stdout)</span><span>${outLines.length} line${outLines.length === 1 ? "" : "s"}</span></div>
+        ${consoleBody}
+      </div>
+      <div class="insp-k" style="margin-bottom: 6px;">Final Variable State</div>
+      ${varsHtml}
+    `;
+  }
+
+  function renderCompare(data) {
+    const container = $("compareContainer");
+    const levels = data?.levels || [];
+    if (!levels.length) {
+      container.innerHTML = '<div class="empty-state">No benchmark data returned.</div>';
+      return;
+    }
+    const minInst = Math.min(...levels.map((l) => l.instructions));
+    const rows = levels
+      .map((l) => {
+        const isBest = l.instructions === minInst && l.reduction_percent > 0;
+        return `
+          <tr class="${isBest ? "compare-best" : ""}">
+            <td><strong>${esc(l.level)}</strong>${isBest ? '<span class="compare-badge">BEST</span>' : ""}</td>
+            <td>${esc(l.instructions)} <span class="muted">(${esc(l.reduction_percent)}%)</span></td>
+            <td>${esc(l.estimated_cycles)} <span class="muted">(${esc(l.cycle_reduction_percent)}%)</span></td>
+            <td>${esc(l.transformations)}</td>
+            <td>${esc(l.iterations)}</td>
+            <td>${esc(l.temps)}</td>
+            <td>${esc(l.blocks)}</td>
+            <td>${l.runtime_steps !== null && l.runtime_steps !== undefined ? esc(l.runtime_steps) : "–"}</td>
+          </tr>`;
+      })
+      .join("");
+
+    container.innerHTML = `
+      <table class="tok-table">
+        <thead>
+          <tr>
+            <th>Level</th>
+            <th>Insts (Saved)</th>
+            <th>Est. Cycles (Saved)</th>
+            <th>Changes</th>
+            <th>Iters</th>
+            <th>Temps</th>
+            <th>Blocks</th>
+            <th>VM Steps</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      ${data.error_count ? `<div class="exec-banner warn" style="margin-top: 10px;"><span>Note: ${data.error_count} compile error(s) present — runtime VM steps skipped.</span></div>` : ""}
+    `;
+  }
+
+  async function runExecutionOnly() {
+    if (state.useClientEngine) {
+      showToast("Live VM execution requires the Python backend server.");
+      return;
+    }
+    const btn = $("runExecBtn");
+    btn.disabled = true;
+    try {
+      const resp = await fetch("/api/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: codeEditor.value,
+          language: state.language,
+          opt_level: state.optLevel,
+          passes: Array.from(state.selectedPasses),
+          max_iterations: Number($("maxIters").value) || 8,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      renderExecution(data);
+      if (data.status === "ok") showToast(`Executed in ${data.after?.duration_ms ?? 0} ms`);
+      else showToast(data.error || "Execution finished with errors.");
+    } catch (err) {
+      showToast(`Execution error: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function runCompare() {
+    if (state.useClientEngine) {
+      showToast("Benchmark comparison requires the Python backend server.");
+      return;
+    }
+    const btn = $("compareBtn");
+    btn.disabled = true;
+    try {
+      const resp = await fetch("/api/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: codeEditor.value,
+          language: state.language,
+          max_iterations: Number($("maxIters").value) || 8,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      renderCompare(data);
+      showToast("Benchmark complete across O0–O3.");
+    } catch (err) {
+      showToast(`Benchmark error: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function formatEditorCode() {
+    if (state.useClientEngine) {
+      showToast("Code formatter requires the Python backend server.");
+      return;
+    }
+    try {
+      const resp = await fetch("/api/format", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: codeEditor.value, language: state.language }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      codeEditor.value = data.formatted;
+      updateEditorGutter(state.lastResult ? state.lastResult.diagnostics : []);
+      updateCaretInfo();
+      showToast("Code formatted.");
+    } catch (err) {
+      showToast(`Format error: ${err.message}`);
+    }
+  }
+
   async function runAnalysis() {
     const code = codeEditor.value;
     const runBtn = $("runBtn");
@@ -330,6 +541,7 @@
       updateEditorGutter(res.diagnostics || []);
       renderDiagnostics(res);
       renderMetrics(res);
+      renderExecution(res.execution || null);
       window.DiffViewer.render($("diffContainer"), res, state.diffMode);
       renderTimeline(res);
       renderCurrentCFG();
@@ -368,6 +580,7 @@
             <div class="history-meta">${esc(e.language)} • ${esc(e.metrics?.reduction_percent ?? 0)}% reduced • ${esc((e.created_at || "").replace("T", " ").replace("+00:00", " UTC"))}</div>
             <div class="history-actions">
               <button class="btn btn-sm btn-ghost" data-load-id="${e.id}">Load</button>
+              <button class="btn btn-sm btn-ghost" data-rename-id="${e.id}">Rename</button>
               <button class="btn btn-sm btn-danger-ghost" data-del-id="${e.id}">Delete</button>
             </div>
           </div>`
@@ -385,6 +598,14 @@
           closeDrawer();
           runAnalysis();
           showToast(`Loaded "${entry.title}"`);
+        });
+      });
+
+      list.querySelectorAll("[data-rename-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const entry = entries.find((x) => x.id === btn.dataset.renameId);
+          if (!entry) return;
+          openSnapshotModal(entry);
         });
       });
 
@@ -412,6 +633,33 @@
   function closeDrawer() {
     $("drawerBackdrop").hidden = true;
     $("historyDrawer").hidden = true;
+  }
+
+  function openSnapshotModal(existingEntry = null) {
+    state.editingSnapshotId = existingEntry ? existingEntry.id : null;
+    $("snapshotModalTitle").textContent = existingEntry ? "Rename Snapshot" : "Save Snapshot";
+    $("confirmSaveSnapshotBtn").textContent = existingEntry ? "Save Name" : "Save Snapshot";
+    const defaultName = existingEntry
+      ? existingEntry.title
+      : `${state.language === "tac" ? "TAC" : "C-like"} ${state.optLevel} Run`;
+    const input = $("snapshotTitleInput");
+    input.value = defaultName;
+    const red = state.lastResult?.metrics?.reduction_percent ?? 0;
+    $("snapshotMeta").textContent = existingEntry
+      ? `${existingEntry.language} • ${existingEntry.opt_level} • ${existingEntry.metrics?.reduction_percent ?? 0}% reduced`
+      : `${state.language} • ${state.optLevel} • ${red}% reduced`;
+    $("snapshotBackdrop").hidden = false;
+    $("snapshotModal").hidden = false;
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 0);
+  }
+
+  function closeSnapshotModal() {
+    state.editingSnapshotId = null;
+    $("snapshotBackdrop").hidden = true;
+    $("snapshotModal").hidden = true;
   }
 
   function downloadFile(filename, content) {
@@ -487,6 +735,7 @@
     });
 
     // Upload / Download / Clear
+    $("formatBtn").addEventListener("click", formatEditorCode);
     $("uploadInput").addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -589,10 +838,23 @@
       if (state.lastResult) renderInspect(state.lastResult);
     });
 
+    // Run output & compare buttons
+    $("runExecBtn").addEventListener("click", runExecutionOnly);
+    $("compareBtn").addEventListener("click", runCompare);
+
     // History drawer
     $("historyBtn").addEventListener("click", openDrawer);
     $("closeDrawerBtn").addEventListener("click", closeDrawer);
     $("drawerBackdrop").addEventListener("click", closeDrawer);
+    $("closeSnapshotModalBtn").addEventListener("click", closeSnapshotModal);
+    $("cancelSaveSnapshotBtn").addEventListener("click", closeSnapshotModal);
+    $("snapshotBackdrop").addEventListener("click", closeSnapshotModal);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (!$("snapshotModal").hidden) closeSnapshotModal();
+        else if (!$("historyDrawer").hidden) closeDrawer();
+      }
+    });
     $("clearHistoryBtn").addEventListener("click", async () => {
       try {
         if (state.useClientEngine && window.ClientEngine) {
@@ -607,17 +869,38 @@
         showToast(`Failed to clear history: ${err.message}`);
       }
     });
-    $("saveSnapshotBtn").addEventListener("click", async () => {
-      const title = prompt("Snapshot name:", `${state.language === "tac" ? "TAC" : "C-like"} ${state.optLevel} Run`);
-      if (!title) return;
-      const snap = {
-        title,
-        language: state.language,
-        opt_level: state.optLevel,
-        code: codeEditor.value,
-        metrics: state.lastResult?.metrics || {},
-      };
+    $("saveSnapshotBtn").addEventListener("click", () => openSnapshotModal(null));
+    $("snapshotForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = $("snapshotTitleInput").value.trim();
+      if (!title) {
+        showToast("Please enter a snapshot name.");
+        return;
+      }
+      const editingId = state.editingSnapshotId;
       try {
+        if (editingId) {
+          if (state.useClientEngine) {
+            throw new Error("Rename requires the Python backend server.");
+          }
+          const resp = await fetch(`/api/history/${editingId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          closeSnapshotModal();
+          loadHistory();
+          showToast(`Renamed to "${title}"`);
+          return;
+        }
+        const snap = {
+          title,
+          language: state.language,
+          opt_level: state.optLevel,
+          code: codeEditor.value,
+          metrics: state.lastResult?.metrics || {},
+        };
         if (state.useClientEngine && window.ClientEngine) {
           window.ClientEngine.history.add(snap);
         } else {
@@ -628,6 +911,8 @@
           });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         }
+        closeSnapshotModal();
+        if (!$("historyDrawer").hidden) loadHistory();
         showToast(`Saved "${title}"`);
       } catch (err) {
         showToast(`Failed to save snapshot: ${err.message}`);

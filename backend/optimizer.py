@@ -13,6 +13,7 @@ from .models import (
     format_number,
     is_int_literal,
     is_number,
+    is_string_literal,
     is_temp_var,
     parse_number,
 )
@@ -134,19 +135,17 @@ def count_temps(instructions: List[TACInstruction]) -> int:
 
 def _read_vars(inst: TACInstruction) -> List[str]:
     out: List[str] = []
+    def add_if_var(v: Optional[str]) -> None:
+        if v and not is_number(v) and not is_string_literal(v):
+            out.append(v)
     if inst.kind in ("assign", "unop", "param", "print", "return"):
-        if inst.arg1 and not is_number(inst.arg1):
-            out.append(inst.arg1)
+        add_if_var(inst.arg1)
     elif inst.kind == "binop":
-        if inst.arg1 and not is_number(inst.arg1):
-            out.append(inst.arg1)
-        if inst.arg2 and not is_number(inst.arg2):
-            out.append(inst.arg2)
+        add_if_var(inst.arg1)
+        add_if_var(inst.arg2)
     elif inst.kind in ("if_goto", "if_false_goto"):
-        if inst.arg1 and not is_number(inst.arg1):
-            out.append(inst.arg1)
-        if inst.arg2 and not is_number(inst.arg2):
-            out.append(inst.arg2)
+        add_if_var(inst.arg1)
+        add_if_var(inst.arg2)
     return out
 
 
@@ -363,7 +362,7 @@ def pass_copy_propagation(instructions: List[TACInstruction]) -> Tuple[List[TACI
             continue
 
         def maybe_sub(val: Optional[str]) -> Optional[str]:
-            if val and not is_number(val):
+            if val and not is_number(val) and not is_string_literal(val):
                 r = resolve(val)
                 if r != val:
                     return r
@@ -391,7 +390,7 @@ def pass_copy_propagation(instructions: List[TACInstruction]) -> Tuple[List[TACI
         # Invalidate any copy that reads or writes cur.dest
         if cur.dest:
             copies = {k: v for k, v in copies.items() if k != cur.dest and v != cur.dest}
-            if cur.kind == "assign" and cur.arg1 and not is_number(cur.arg1) and cur.arg1 != cur.dest:
+            if cur.kind == "assign" and cur.arg1 and not is_number(cur.arg1) and not is_string_literal(cur.arg1) and cur.arg1 != cur.dest:
                 copies[cur.dest] = cur.arg1
 
         out.append(cur)
@@ -417,23 +416,23 @@ def pass_algebraic_simplification(instructions: List[TACInstruction]) -> Tuple[L
             expl: Optional[str] = None
             new_inst: Optional[TACInstruction] = None
 
-            if op == "+" and b == "0":
+            if op == "+" and b in ("0", "0.0"):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x + 0 -> x", "Adding zero is an identity operation."
-            elif op == "+" and a == "0":
+            elif op == "+" and a in ("0", "0.0"):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=b, src_line=cur.src_line), "0 + x -> x", "Adding zero is an identity operation."
-            elif op == "-" and b == "0":
+            elif op == "-" and b in ("0", "0.0"):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x - 0 -> x", "Subtracting zero leaves the operand unchanged."
-            elif op == "-" and a == "0":
+            elif op == "-" and a in ("0", "0.0"):
                 new_inst, rule, expl = TACInstruction("unop", cur.dest, op="-", arg1=b, src_line=cur.src_line), "0 - x -> -x", "Zero minus an operand simplifies to unary negation."
             elif op == "-" and a == b:
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1="0", src_line=cur.src_line), "x - x -> 0", "Subtracting a value from itself always yields 0."
-            elif op == "*" and b == "1":
+            elif op == "*" and b in ("1", "1.0"):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x * 1 -> x", "Multiplying by 1 is an identity operation."
-            elif op == "*" and a == "1":
+            elif op == "*" and a in ("1", "1.0"):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=b, src_line=cur.src_line), "1 * x -> x", "Multiplying by 1 is an identity operation."
-            elif op == "*" and (a == "0" or b == "0"):
+            elif op == "*" and (a in ("0", "0.0") or b in ("0", "0.0")):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1="0", src_line=cur.src_line), "x * 0 -> 0", "Multiplying by 0 always yields 0."
-            elif op == "/" and b == "1":
+            elif op == "/" and b in ("1", "1.0"):
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x / 1 -> x", "Dividing by 1 leaves the operand unchanged."
             elif op == "/" and a == b and a != "0":
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1="1", src_line=cur.src_line), "x / x -> 1", "Dividing a non-zero variable by itself yields 1."
@@ -457,8 +456,12 @@ def pass_algebraic_simplification(instructions: List[TACInstruction]) -> Tuple[L
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1="0", src_line=cur.src_line), "x ^ x -> 0", "XOR of a value with itself yields 0."
             elif op == "|" and b == "0":
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x | 0 -> x", "Bitwise OR with 0 is an identity operation."
+            elif op == "|" and a == b:
+                new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x | x -> x", "Bitwise OR of a value with itself yields itself."
             elif op == "&" and b == "0":
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1="0", src_line=cur.src_line), "x & 0 -> 0", "Bitwise AND with 0 is always 0."
+            elif op == "&" and a == b:
+                new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x & x -> x", "Bitwise AND of a value with itself yields itself."
             elif op == "<<" and b == "0":
                 new_inst, rule, expl = TACInstruction("assign", cur.dest, arg1=a, src_line=cur.src_line), "x << 0 -> x", "Shifting left by 0 bits leaves the value unchanged."
             elif op == ">>" and b == "0":

@@ -56,6 +56,30 @@ SAMPLES = [
 """,
     },
     {
+        "id": "c_functions_exec",
+        "title": "Functions, Recursion & Output",
+        "language": "c_like",
+        "category": "Execution",
+        "description": "Multi-function C-like program with recursion, strings, compound assignment, and live stdout comparison.",
+        "code": """int factorial(int n) {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+int main() {
+    int num = 5;
+    int fact = factorial(num);
+    int bonus = (2 + 3) * 4;
+    int total = fact + bonus;
+    print("Factorial =", fact);
+    print("Total =", total);
+    return total;
+}
+""",
+    },
+    {
         "id": "c_error_demo",
         "title": "Error & Warning Detection",
         "language": "c_like",

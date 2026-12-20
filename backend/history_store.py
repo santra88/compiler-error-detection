@@ -51,6 +51,33 @@ class HistoryStore:
             self._write_all(entries)
         return entry
 
+    def get_entry(self, entry_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for e in self._read_all():
+                if e.get("id") == entry_id:
+                    return e
+            return None
+
+    def update_entry(self, entry_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        with self._lock:
+            entries = self._read_all()
+            for e in entries:
+                if e.get("id") == entry_id:
+                    if "title" in payload and str(payload["title"]).strip():
+                        e["title"] = str(payload["title"]).strip()[:80]
+                    if "code" in payload:
+                        e["code"] = str(payload["code"])
+                    if "language" in payload:
+                        e["language"] = str(payload["language"])
+                    if "opt_level" in payload:
+                        e["opt_level"] = str(payload["opt_level"])
+                    if "metrics" in payload and isinstance(payload["metrics"], dict):
+                        e["metrics"] = payload["metrics"]
+                    e["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    self._write_all(entries)
+                    return e
+            return None
+
     def delete_entry(self, entry_id: str) -> bool:
         with self._lock:
             entries = self._read_all()

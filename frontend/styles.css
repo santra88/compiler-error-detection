@@ -53,6 +53,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -1094,6 +1098,11 @@ html, body {
   flex-direction: column;
 }
 
+.drawer-backdrop[hidden],
+.drawer[hidden] {
+  display: none;
+}
+
 .drawer-header {
   display: flex;
   align-items: center;
@@ -1147,6 +1156,223 @@ html, body {
   gap: 6px;
 }
 
+/* Console / Run Output */
+.exec-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.exec-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 11px;
+}
+
+.exec-card-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+
+.exec-card-val {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 3px;
+  color: var(--text);
+}
+
+.exec-card-val.ok { color: var(--emerald); }
+.exec-card-val.err { color: var(--rose); }
+.exec-card-val.accent { color: var(--cyan); }
+
+.exec-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.exec-banner.ok {
+  background: var(--ins-bg);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--emerald);
+}
+
+.exec-banner.err {
+  background: var(--del-bg);
+  border-color: rgba(251, 113, 133, 0.35);
+  color: var(--rose);
+}
+
+.exec-banner.warn {
+  background: var(--rep-bg);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: var(--amber);
+}
+
+.console-box {
+  background: #06090f;
+  color: #e2f5ed;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+[data-theme="light"] .console-box {
+  background: #0f172a;
+  color: #e2f5ed;
+}
+
+.console-head {
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  display: flex;
+  justify-content: space-between;
+}
+
+.console-pre {
+  margin: 0;
+  padding: 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 70px;
+}
+
+.console-pre.err-text {
+  color: #fda4af;
+}
+
+.console-empty {
+  color: #64748b;
+  font-style: italic;
+}
+
+.tab-badge.ok {
+  background: var(--ins-bg);
+  color: var(--emerald);
+}
+
+.tab-badge.err {
+  background: var(--del-bg);
+  color: var(--rose);
+}
+
+/* Compare O0-O3 Table */
+.compare-best {
+  background: var(--ins-bg);
+}
+
+.compare-badge {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.2);
+  color: var(--emerald);
+}
+
+/* Save Snapshot Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.58);
+  z-index: 55;
+}
+
+.modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 400px;
+  max-width: 92vw;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  z-index: 60;
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.modal-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.modal-input {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+.modal-input:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+
+.modal-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 /* Toast */
 .toast {
   position: fixed;
@@ -1164,7 +1390,7 @@ html, body {
   transform: translateY(10px);
   pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;
-  z-index: 60;
+  z-index: 80;
 }
 
 .toast.show {

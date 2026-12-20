@@ -151,6 +151,12 @@ def format_number(value: int | float) -> str:
     return f"{value:.6g}"
 
 
+def is_string_literal(value: Optional[str]) -> bool:
+    if value is None or len(value) < 2:
+        return False
+    return (value[0] == '"' and value[-1] == '"') or (value[0] == "'" and value[-1] == "'")
+
+
 def is_temp_var(name: Optional[str]) -> bool:
     if not name:
         return False
