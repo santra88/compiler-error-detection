@@ -21,7 +21,7 @@ from backend.optimizer import (
     pass_strength_reduction,
 )
 from backend.samples import SAMPLES
-from backend.server import analyze_source, create_server
+from backend.server import analyze_source, compare_opt_levels, create_server, execute_source, format_source
 from backend.tac_parser import parse_tac
 
 
@@ -204,6 +204,79 @@ class TestOptimizerPasses(unittest.TestCase):
         self.assertTrue(any(e.is_back_edge for e in cfg.edges))
 
 
+class TestExecutionAndCompilerExtensions(unittest.TestCase):
+    def test_recursion_and_stdout(self) -> None:
+        code = """
+        int factorial(int n) {
+            if (n <= 1) { return 1; }
+            return n * factorial(n - 1);
+        }
+        int main() {
+            int res = factorial(5);
+            print("fact =", res);
+            return res;
+        }
+        """
+        res = execute_source({"language": "c_like", "opt_level": "O3", "code": code})
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["return_value"], "120")
+        self.assertEqual(res["output"], ["fact =", "120"])
+        self.assertTrue(res["outputs_match"])
+
+    def test_compound_assign_break_continue(self) -> None:
+        code = """
+        int main() {
+            int sum = 0;
+            for (int i = 0; i < 10; i++) {
+                if (i == 2) { continue; }
+                if (i == 6) { break; }
+                sum += i;
+            }
+            print(sum);
+            return sum;
+        }
+        """
+        res = execute_source({"language": "c_like", "opt_level": "O2", "code": code})
+        self.assertEqual(res["status"], "ok")
+        # 0 + 1 + 3 + 4 + 5 = 13
+        self.assertEqual(res["return_value"], "13")
+        self.assertEqual(res["output"], ["13"])
+        self.assertTrue(res["outputs_match"])
+
+    def test_infinite_loop_guard(self) -> None:
+        code = "L1:\ngoto L1"
+        res = execute_source({"language": "tac", "opt_level": "O0", "code": code, "max_steps": 50})
+        self.assertEqual(res["status"], "runtime_error")
+        self.assertIn("50 steps", res["error"] or "")
+
+    def test_tac_string_print_no_uninit_warning(self) -> None:
+        insts, diags, _ = parse_tac('print "hello world"\nreturn 0')
+        self.assertEqual(len(insts), 2)
+        self.assertFalse(any(d.code == "TAC205" for d in diags))
+
+    def test_break_outside_loop_and_arity_error(self) -> None:
+        code = """
+        int add(int a, int b) { return a + b; }
+        int main() {
+            int x = add(1);
+            break;
+            return x;
+        }
+        """
+        _, diags, _, _ = compile_c_like(code)
+        codes = {d.code for d in diags}
+        self.assertIn("SEM106", codes)
+        self.assertIn("SEM105", codes)
+
+    def test_compare_and_format(self) -> None:
+        code = "int main(){\nint a=3+4;\nint b=a*8;\nreturn b;\n}"
+        cmp_res = compare_opt_levels({"language": "c_like", "code": code})
+        self.assertEqual([x["level"] for x in cmp_res["levels"]], ["O0", "O1", "O2", "O3"])
+        self.assertGreaterEqual(cmp_res["levels"][3]["reduction_percent"], 0)
+        fmt = format_source(code, "c_like")
+        self.assertIn("    int a=3+4;", fmt["formatted"])
+
+
 class TestHTTPServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -241,7 +314,7 @@ class TestHTTPServer(unittest.TestCase):
         payload = json.dumps({
             "language": "c_like",
             "opt_level": "O3",
-            "code": "int main() { int a = 2 + 3; int b = a * 8; return b; }",
+            "code": "int main() { int a = 2 + 3; int b = a * 8; print(b); return b; }",
         }).encode("utf-8")
         req = Request(
             f"{self.base}/api/analyze",
@@ -254,7 +327,90 @@ class TestHTTPServer(unittest.TestCase):
             data = json.loads(resp.read().decode("utf-8"))
             self.assertIn("optimized_tac", data)
             self.assertIn("cfg_after", data)
+            self.assertIn("execution", data)
+            self.assertEqual(data["execution"]["output"], ["40"])
+            self.assertTrue(data["execution"]["outputs_match"])
             self.assertGreater(data["metrics"]["total_transformations"], 0)
+
+    def test_execute_compare_format_and_history_crud(self) -> None:
+        # /api/execute
+        exec_req = Request(
+            f"{self.base}/api/execute",
+            data=json.dumps({
+                "language": "tac",
+                "opt_level": "O3",
+                "code": "a = 4 + 6\nprint a\nreturn a",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(exec_req) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(data["return_value"], "10")
+            self.assertEqual(data["output"], ["10"])
+
+        # /api/compare
+        cmp_req = Request(
+            f"{self.base}/api/compare",
+            data=json.dumps({
+                "language": "c_like",
+                "code": "int main() { int x = 2 + 3; return x * 4; }",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(cmp_req) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(data["levels"]), 4)
+
+        # /api/format
+        fmt_req = Request(
+            f"{self.base}/api/format",
+            data=json.dumps({
+                "language": "tac",
+                "code": "L1: x = 1\ngoto L1",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(fmt_req) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertIn("L1:\n    x = 1", data["formatted"])
+
+        # /api/history CRUD (create -> patch rename -> get -> delete)
+        create_req = Request(
+            f"{self.base}/api/history",
+            data=json.dumps({
+                "title": "Test Snap",
+                "language": "tac",
+                "opt_level": "O3",
+                "code": "return 1",
+                "metrics": {"reduction_percent": 10},
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(create_req) as resp:
+            self.assertEqual(resp.status, 201)
+            snap_id = json.loads(resp.read().decode("utf-8"))["entry"]["id"]
+
+        patch_req = Request(
+            f"{self.base}/api/history/{snap_id}",
+            data=json.dumps({"title": "Renamed Snap"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="PATCH",
+        )
+        with urlopen(patch_req) as resp:
+            self.assertEqual(resp.status, 200)
+            entry = json.loads(resp.read().decode("utf-8"))["entry"]
+            self.assertEqual(entry["title"], "Renamed Snap")
+
+        with urlopen(f"{self.base}/api/history/{snap_id}") as resp:
+            self.assertEqual(resp.status, 200)
+
+        del_req = Request(f"{self.base}/api/history/{snap_id}", method="DELETE")
+        with urlopen(del_req) as resp:
+            self.assertEqual(resp.status, 200)
 
 
 if __name__ == "__main__":

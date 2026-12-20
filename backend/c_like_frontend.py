@@ -9,10 +9,13 @@ from typing import Any, List, Optional, Tuple
 from .models import Diagnostic, TACInstruction, Token, format_number, is_number
 
 KEYWORDS = {
-    "int", "float", "bool", "void",
-    "if", "else", "while", "for", "return", "print",
+    "int", "float", "double", "bool", "string", "void",
+    "if", "else", "while", "for", "break", "continue",
+    "return", "print",
     "true", "false",
 }
+
+TYPE_KEYWORDS = {"int", "float", "double", "bool", "string"}
 
 
 # ---------- Lexer ----------
@@ -122,9 +125,42 @@ def tokenize_c_like(source: str) -> Tuple[List[Token], List[Diagnostic]]:
             tokens.append(Token(kind, ident, start_line, start_col))
             continue
 
+        # String literal "..."
+        if ch == '"':
+            start_line, start_col = line, col
+            advance(1)
+            chars: List[str] = ['"']
+            closed = False
+            while i < n:
+                c = source[i]
+                if c == "\\" and i + 1 < n:
+                    chars.append(advance(1))
+                    chars.append(advance(1))
+                    continue
+                if c == "\n":
+                    break
+                if c == '"':
+                    chars.append(advance(1))
+                    closed = True
+                    break
+                chars.append(advance(1))
+            if not closed:
+                diagnostics.append(Diagnostic(
+                    severity="error",
+                    phase="lexical",
+                    code="LEX005",
+                    message="Unterminated string literal.",
+                    line=start_line,
+                    column=start_col,
+                    suggestion='Add a closing double quote \'"\' on the same line.',
+                ))
+            else:
+                tokens.append(Token("STRING", "".join(chars), start_line, start_col))
+            continue
+
         # Two-character operators
         two = source[i:i + 2]
-        if two in ("==", "!=", "<=", ">=", "&&", "||", "++", "--", "<<", ">>"):
+        if two in ("==", "!=", "<=", ">=", "&&", "||", "++", "--", "<<", ">>", "+=", "-=", "*=", "/=", "%="):
             tokens.append(Token("OP", two, line, col))
             advance(2)
             continue
@@ -232,7 +268,7 @@ class _Parser:
                 return
             if tok.value == "}":
                 return
-            if tok.kind == "KEYWORD" and tok.value in ("int", "float", "bool", "void", "if", "while", "for", "return", "print"):
+            if tok.kind == "KEYWORD" and tok.value in ("int", "float", "double", "bool", "string", "void", "if", "while", "for", "break", "continue", "return", "print"):
                 return
             self.advance()
 
@@ -257,7 +293,7 @@ class _Parser:
         t2 = self.peek(2)
         if (
             tok.kind == "KEYWORD"
-            and tok.value in ("int", "float", "bool", "void")
+            and tok.value in ("int", "float", "double", "bool", "string", "void")
             and t1 is not None and t1.kind == "IDENT"
             and t2 is not None and t2.value == "("
         ):
@@ -273,7 +309,7 @@ class _Parser:
         if self.peek() and self.peek().value != ")":
             while True:
                 p_type = self.peek()
-                if p_type and p_type.kind == "KEYWORD" and p_type.value in ("int", "float", "bool"):
+                if p_type and p_type.kind == "KEYWORD" and p_type.value in TYPE_KEYWORDS:
                     self.advance()
                     p_name = self.peek()
                     if p_name and p_name.kind == "IDENT":
@@ -331,7 +367,7 @@ class _Parser:
             self.advance()
             return None
 
-        if tok.kind == "KEYWORD" and tok.value in ("int", "float", "bool"):
+        if tok.kind == "KEYWORD" and tok.value in TYPE_KEYWORDS:
             return self.parse_var_decl()
 
         if tok.kind == "KEYWORD" and tok.value == "if":
@@ -343,6 +379,18 @@ class _Parser:
         if tok.kind == "KEYWORD" and tok.value == "for":
             return self.parse_for()
 
+        if tok.kind == "KEYWORD" and tok.value == "break":
+            kw = self.advance()
+            assert kw
+            self.expect_val(";", "Missing semicolon ';' after 'break'.")
+            return ASTNode("Break", kw.line, kw.column)
+
+        if tok.kind == "KEYWORD" and tok.value == "continue":
+            kw = self.advance()
+            assert kw
+            self.expect_val(";", "Missing semicolon ';' after 'continue'.")
+            return ASTNode("Continue", kw.line, kw.column)
+
         if tok.kind == "KEYWORD" and tok.value == "return":
             return self.parse_return()
 
@@ -351,7 +399,7 @@ class _Parser:
 
         if tok.kind == "IDENT":
             nxt = self.peek(1)
-            if nxt and nxt.value in ("=", "++", "--"):
+            if nxt and nxt.value in ("=", "++", "--", "+=", "-=", "*=", "/=", "%="):
                 node = self.parse_assign_like()
                 self.expect_val(";", "Missing semicolon ';' after statement.", "Add ';' at the end of the statement.")
                 return node
@@ -410,6 +458,17 @@ class _Parser:
                     "right": ASTNode("Literal", op_tok.line, op_tok.column, {"value": "1", "lit_type": "int"}),
                 }),
             })
+        if op_tok.value in ("+=", "-=", "*=", "/=", "%="):
+            bin_op = op_tok.value[0]
+            rhs = self.parse_expr()
+            return ASTNode("Assign", name_tok.line, name_tok.column, {
+                "name": name_tok.value,
+                "value": ASTNode("BinOp", op_tok.line, op_tok.column, {
+                    "op": bin_op,
+                    "left": ASTNode("Var", name_tok.line, name_tok.column, {"name": name_tok.value}),
+                    "right": rhs,
+                }),
+            })
         val = self.parse_expr()
         return ASTNode("Assign", name_tok.line, name_tok.column, {"name": name_tok.value, "value": val})
 
@@ -445,7 +504,7 @@ class _Parser:
         init = None
         tok = self.peek()
         if tok and tok.value != ";":
-            if tok.kind == "KEYWORD" and tok.value in ("int", "float", "bool"):
+            if tok.kind == "KEYWORD" and tok.value in TYPE_KEYWORDS:
                 init = self.parse_var_decl()
             else:
                 init = self.parse_assign_like()
@@ -481,10 +540,17 @@ class _Parser:
         kw = self.advance()
         assert kw
         self.expect_val("(", "Expected '(' after 'print'.")
-        val = self.parse_expr()
+        args: List[ASTNode] = []
+        if self.peek() and self.peek().value != ")":
+            while True:
+                arg = self.parse_expr()
+                if arg:
+                    args.append(arg)
+                if not self.match_val(","):
+                    break
         self.expect_val(")", "Expected ')' after print argument.")
         self.expect_val(";", "Missing semicolon ';' after 'print' statement.")
-        return ASTNode("Print", kw.line, kw.column, {"value": val})
+        return ASTNode("Print", kw.line, kw.column, {"value": args[0] if args else None, "args": args})
 
     # Precedence climbing
     def parse_expr(self) -> Optional[ASTNode]:
@@ -557,6 +623,10 @@ class _Parser:
             self.advance()
             return ASTNode("Literal", tok.line, tok.column, {"value": tok.value, "lit_type": "float"})
 
+        if tok.kind == "STRING":
+            self.advance()
+            return ASTNode("Literal", tok.line, tok.column, {"value": tok.value, "lit_type": "string"})
+
         if tok.kind == "KEYWORD" and tok.value in ("true", "false"):
             self.advance()
             return ASTNode("Literal", tok.line, tok.column, {"value": "1" if tok.value == "true" else "0", "lit_type": "bool"})
@@ -608,6 +678,8 @@ class _SemanticAnalyzer:
         self.diagnostics = diagnostics
         self.scopes: List[dict[str, _Sym]] = [{}]
         self.functions: dict[str, str] = {}
+        self.function_arities: dict[str, int] = {}
+        self.loop_depth = 0
 
     def push_scope(self) -> None:
         self.scopes.append({})
@@ -639,10 +711,11 @@ class _SemanticAnalyzer:
         return sorted(names)
 
     def analyze(self, node: ASTNode) -> None:
-        # First pass: collect function names
+        # First pass: collect function names & parameter counts
         for item in node.data.get("body", []):
             if item.kind == "FunctionDecl":
                 self.functions[item.data["name"]] = item.data["return_type"]
+                self.function_arities[item.data["name"]] = len(item.data.get("params", []))
         for item in node.data.get("body", []):
             self.visit_stmt(item)
         self.pop_scope()
@@ -761,7 +834,9 @@ class _SemanticAnalyzer:
                     column=node.column,
                     suggestion="Remove this dead loop or fix the condition.",
                 ))
+            self.loop_depth += 1
             self.visit_stmt(node.data.get("body"))
+            self.loop_depth -= 1
             return False
 
         if k == "For":
@@ -773,8 +848,23 @@ class _SemanticAnalyzer:
             if node.data.get("update"):
                 self.visit_stmt(node.data["update"])
             if node.data.get("body"):
+                self.loop_depth += 1
                 self.visit_stmt(node.data["body"])
+                self.loop_depth -= 1
             self.pop_scope()
+            return False
+
+        if k in ("Break", "Continue"):
+            if self.loop_depth == 0:
+                self.diagnostics.append(Diagnostic(
+                    severity="error",
+                    phase="semantic",
+                    code="SEM105",
+                    message=f"'{k.lower()}' statement used outside of a loop.",
+                    line=node.line,
+                    column=node.column,
+                    suggestion=f"Move '{k.lower()};' inside a 'while' or 'for' loop.",
+                ))
             return False
 
         if k == "Return":
@@ -783,7 +873,11 @@ class _SemanticAnalyzer:
             return True
 
         if k == "Print":
-            if node.data.get("value"):
+            args = node.data.get("args")
+            if args:
+                for a in args:
+                    self.visit_expr(a)
+            elif node.data.get("value"):
                 self.visit_expr(node.data["value"])
             return False
 
@@ -851,9 +945,21 @@ class _SemanticAnalyzer:
                 return "float"
             return lt if lt != "unknown" else rt
         if k == "Call":
-            for arg in node.data.get("args", []):
+            fname = node.data["name"]
+            args = node.data.get("args", [])
+            for arg in args:
                 self.visit_expr(arg)
-            return self.functions.get(node.data["name"], "int")
+            if fname in self.function_arities and len(args) != self.function_arities[fname]:
+                self.diagnostics.append(Diagnostic(
+                    severity="error",
+                    phase="semantic",
+                    code="SEM106",
+                    message=f"Function '{fname}' expects {self.function_arities[fname]} argument(s), got {len(args)}.",
+                    line=node.line,
+                    column=node.column,
+                    suggestion=f"Pass exactly {self.function_arities[fname]} argument(s) to '{fname}(...)'.",
+                ))
+            return self.functions.get(fname, "int")
         return "unknown"
 
     def _suggest_name(self, name: str) -> Optional[str]:
@@ -867,6 +973,8 @@ class _SemanticAnalyzer:
         if node is None:
             return None
         if node.kind == "Literal":
+            if node.data.get("lit_type") == "string":
+                return None
             return float(node.data["value"])
         if node.kind == "UnOp":
             v = self._eval_const(node.data.get("operand"))
@@ -908,6 +1016,7 @@ class _TACGen:
         self.instructions: List[TACInstruction] = []
         self.temp_id = 0
         self.label_id = 0
+        self.loop_targets: List[Tuple[str, str]] = []  # (continue_label, break_label)
 
     def new_temp(self) -> str:
         self.temp_id += 1
@@ -921,9 +1030,31 @@ class _TACGen:
         self.instructions.append(inst)
 
     def gen_program(self, prog: ASTNode) -> List[TACInstruction]:
-        for item in prog.data.get("body", []):
-            self.gen_stmt(item)
+        items = prog.data.get("body", [])
+        funcs = [x for x in items if x.kind == "FunctionDecl"]
+        non_funcs = [x for x in items if x.kind != "FunctionDecl"]
+        main_fn = next((f for f in funcs if f.data.get("name") == "main"), None)
+        if main_fn is not None and len(funcs) >= 1 and not non_funcs:
+            # Emit main's body directly for clean entry TAC
+            self.gen_stmt(main_fn.data["body"])
+        else:
+            for item in items:
+                self.gen_stmt(item)
         return self.instructions
+
+    def gen_functions(self, prog: ASTNode) -> dict[str, dict[str, Any]]:
+        func_tacs: dict[str, dict[str, Any]] = {}
+        for item in prog.data.get("body", []):
+            if item.kind == "FunctionDecl":
+                gen = _TACGen()
+                gen.gen_stmt(item.data["body"])
+                func_tacs[item.data["name"]] = {
+                    "name": item.data["name"],
+                    "return_type": item.data["return_type"],
+                    "params": [p["name"] for p in item.data.get("params", [])],
+                    "instructions": gen.instructions,
+                }
+        return func_tacs
 
     def gen_stmt(self, node: Optional[ASTNode]) -> None:
         if node is None:
@@ -946,8 +1077,10 @@ class _TACGen:
             val = self.gen_expr(node.data.get("value"))
             self.emit(TACInstruction("assign", dest=node.data["name"], arg1=val, src_line=node.line))
         elif k == "Print":
-            val = self.gen_expr(node.data.get("value"))
-            self.emit(TACInstruction("print", arg1=val, src_line=node.line))
+            args = node.data.get("args") or ([node.data["value"]] if node.data.get("value") is not None else [])
+            for a in args:
+                val = self.gen_expr(a)
+                self.emit(TACInstruction("print", arg1=val, src_line=node.line))
         elif k == "Return":
             val_node = node.data.get("value")
             if val_node is not None:
@@ -977,23 +1110,35 @@ class _TACGen:
             l_end = self.new_label()
             self.emit(TACInstruction("label", label=l_start, src_line=node.line))
             self._emit_branch_if_false(node.data.get("cond"), l_end, node.line)
+            self.loop_targets.append((l_start, l_end))
             self.gen_stmt(node.data.get("body"))
+            self.loop_targets.pop()
             self.emit(TACInstruction("goto", label=l_start, src_line=node.line))
             self.emit(TACInstruction("label", label=l_end, src_line=node.line))
         elif k == "For":
             if node.data.get("init"):
                 self.gen_stmt(node.data["init"])
             l_start = self.new_label()
+            l_continue = self.new_label() if node.data.get("update") else l_start
             l_end = self.new_label()
             self.emit(TACInstruction("label", label=l_start, src_line=node.line))
             if node.data.get("cond"):
                 self._emit_branch_if_false(node.data["cond"], l_end, node.line)
+            self.loop_targets.append((l_continue, l_end))
             if node.data.get("body"):
                 self.gen_stmt(node.data["body"])
+            self.loop_targets.pop()
             if node.data.get("update"):
+                self.emit(TACInstruction("label", label=l_continue, src_line=node.line))
                 self.gen_stmt(node.data["update"])
             self.emit(TACInstruction("goto", label=l_start, src_line=node.line))
             self.emit(TACInstruction("label", label=l_end, src_line=node.line))
+        elif k == "Break":
+            if self.loop_targets:
+                self.emit(TACInstruction("goto", label=self.loop_targets[-1][1], src_line=node.line))
+        elif k == "Continue":
+            if self.loop_targets:
+                self.emit(TACInstruction("goto", label=self.loop_targets[-1][0], src_line=node.line))
 
     def _emit_branch_if_false(self, cond: Optional[ASTNode], target: str, line: int) -> None:
         if cond is None:
@@ -1039,7 +1184,9 @@ class _TACGen:
         return "0"
 
 
-def compile_c_like(source: str) -> Tuple[List[TACInstruction], List[Diagnostic], List[Token], dict[str, Any]]:
+def compile_c_like_full(
+    source: str,
+) -> Tuple[List[TACInstruction], List[Diagnostic], List[Token], dict[str, Any], dict[str, dict[str, Any]]]:
     tokens, diagnostics = tokenize_c_like(source)
     parser = _Parser(tokens, diagnostics)
     ast = parser.parse_program()
@@ -1047,4 +1194,10 @@ def compile_c_like(source: str) -> Tuple[List[TACInstruction], List[Diagnostic],
     analyzer.analyze(ast)
     tac_gen = _TACGen()
     tac = tac_gen.gen_program(ast)
-    return tac, diagnostics, tokens, ast.to_dict()
+    func_tacs = tac_gen.gen_functions(ast)
+    return tac, diagnostics, tokens, ast.to_dict(), func_tacs
+
+
+def compile_c_like(source: str) -> Tuple[List[TACInstruction], List[Diagnostic], List[Token], dict[str, Any]]:
+    tac, diagnostics, tokens, ast_dict, _ = compile_c_like_full(source)
+    return tac, diagnostics, tokens, ast_dict
