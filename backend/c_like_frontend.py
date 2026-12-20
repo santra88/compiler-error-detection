@@ -11,7 +11,7 @@ from .models import Diagnostic, TACInstruction, Token, format_number, is_number
 KEYWORDS = {
     "int", "float", "bool", "void",
     "if", "else", "while", "for", "return", "print",
-    "true", "false",
+    "true", "false","elif","break","continue"
 }
 
 
